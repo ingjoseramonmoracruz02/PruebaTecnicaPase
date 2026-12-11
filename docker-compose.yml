@@ -1,0 +1,114 @@
+services:
+
+  oracle:
+    image: gvenzl/oracle-free:23-slim-faststart
+    container_name: pase-oracle
+    environment:
+      ORACLE_PASSWORD: ${ORACLE_PASSWORD:-Oracle123}
+    ports:
+      - "1522:1521"
+    volumes:
+      - oracle_data:/opt/oracle/oradata
+      - ./database/script.sql:/opt/database/script.sql:ro
+      - ./database/docker-init.sql:/container-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+
+  eureka:
+    build:
+      context: .
+      dockerfile: eureka/Dockerfile
+    container_name: pase-eureka
+    mem_limit: 512m
+    ports:
+      - "8761:8761"
+
+  auth:
+    build:
+      context: .
+      dockerfile: auth/Dockerfile
+    container_name: pase-auth
+    mem_limit: 512m
+    restart: on-failure
+    environment:
+      DB_URL: jdbc:oracle:thin:@//oracle:1521/FREEPDB1
+      DB_USER: auth
+      DB_PASS: auth
+      JWT_ISSUER: http://auth:9000
+    ports:
+      - "9000:9000"
+    depends_on:
+      oracle:
+        condition: service_healthy
+
+  conductores:
+    build:
+      context: .
+      dockerfile: conductores/Dockerfile
+    container_name: pase-conductores
+    mem_limit: 512m
+    restart: on-failure
+    environment:
+      DB_URL: jdbc:oracle:thin:@//oracle:1521/FREEPDB1
+      DB_USER: conductores
+      DB_PASS: conductores
+      EUREKA_URL: http://eureka:8761/eureka
+      JWK_SET_URI: http://auth:9000/oauth2/jwks
+    ports:
+      - "8081:8081"
+    depends_on:
+      oracle:
+        condition: service_healthy
+      eureka:
+        condition: service_started
+
+  ordenes:
+    build:
+      context: .
+      dockerfile: ordenes/Dockerfile
+    container_name: pase-ordenes
+    mem_limit: 512m
+    restart: on-failure
+    environment:
+      DB_URL: jdbc:oracle:thin:@//oracle:1521/FREEPDB1
+      DB_USER: ordenes
+      DB_PASS: ordenes
+      EUREKA_URL: http://eureka:8761/eureka
+      JWK_SET_URI: http://auth:9000/oauth2/jwks
+      STORAGE_PATH: /app/uploads
+    ports:
+      - "8082:8082"
+    volumes:
+      - ordenes_uploads:/app/uploads
+    depends_on:
+      oracle:
+        condition: service_healthy
+      eureka:
+        condition: service_started
+
+  gateway:
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    container_name: pase-gateway
+    mem_limit: 512m
+    restart: on-failure
+    environment:
+      EUREKA_URL: http://eureka:8761/eureka
+      JWK_SET_URI: http://auth:9000/oauth2/jwks
+      AUTH_URL: http://auth:9000
+    ports:
+      - "8090:8090"
+    depends_on:
+      - eureka
+      - auth
+      - conductores
+      - ordenes
+
+volumes:
+  oracle_data:
+  ordenes_uploads:
