@@ -10,7 +10,6 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 @Configuration
 public class FeignConfig {
 
-    // Copia el header "Authorization: Bearer ..." de la petición original a cada llamada Feign
     @Bean
     public RequestInterceptor reenviarToken() {
         return template -> {
